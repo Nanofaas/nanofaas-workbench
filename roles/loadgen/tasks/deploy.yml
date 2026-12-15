@@ -117,16 +117,27 @@
 
     # .status.active counts Pending pods too; observe the actual pod phase on retries.
     - name: Wait for the pod to have started
-      ansible.builtin.command:
-        argv: >-
-          {{ ['kubectl'] + (['--kubeconfig', instance.config.kubeconfig] if instance.config.kubeconfig is defined else [])
-             + ['-n', instance.config.namespace | default('default'), 'get', 'pods',
-                '-l', 'job-name=wb-' ~ instance.name, '-o', 'jsonpath={.items[*].status.phase}'] }}
-      register: loadgen_pods
-      until: loadgen_pods.stdout.split() | intersect(['Running', 'Succeeded', 'Failed']) | length > 0
-      retries: 60
-      delay: 2
-      changed_when: false
+      block:
+        - name: Read the pod phase until it has started
+          ansible.builtin.command:
+            argv: >-
+              {{ ['kubectl'] + (['--kubeconfig', instance.config.kubeconfig] if instance.config.kubeconfig is defined else [])
+                 + ['-n', instance.config.namespace | default('default'), 'get', 'pods',
+                    '-l', 'job-name=wb-' ~ instance.name, '-o', 'jsonpath={.items[*].status.phase}'] }}
+          register: loadgen_pods
+          until: loadgen_pods.stdout.split() | intersect(['Running', 'Succeeded', 'Failed']) | length > 0
+          retries: "{{ loadgen_pod_start_retries }}"
+          delay: 2
+          changed_when: false
+      rescue:
+        # The usual cause: a hostPath of type Directory that is not on the node.
+        - name: Say why it may not have started
+          ansible.builtin.fail:
+            msg: >-
+              instance {{ instance.name }}: the k6 pod did not start (phase
+              {{ loadgen_pods.stdout | default('') | trim or 'unknown' }}); check that output_dir
+              {{ instance.config.output_dir }} and every mount source exist on node_name
+              {{ instance.config.node_name }}, and see `kubectl describe pod -l job-name=wb-{{ instance.name }}`
 
     - name: Fail fast when k6 failed
       ansible.builtin.assert:

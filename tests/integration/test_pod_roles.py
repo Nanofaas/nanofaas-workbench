@@ -304,3 +304,29 @@ def test_journal_on_a_pod_is_refused_before_helm(run_playbook, stub_helm, remote
     assert done.returncode != 0
     assert "config.journal is supported only in container form" in done.stdout
     assert not (tmp / "values.yaml").exists()
+
+
+def test_a_loadgen_pod_that_never_starts_says_why(run_playbook, stub_helm):
+    env, tmp = stub_helm
+    (tmp / "job.state").write_text("1//")
+    (tmp / "pod.state").write_text("Pending")
+    vs = lg_vars("stuck", tmp / "out")
+    vs["loadgen_pod_start_retries"] = 1
+    done = run_playbook("deploy", vs, **env)
+    assert done.returncode != 0
+    assert "did not start" in done.stdout
+    assert "output_dir" in done.stdout and "node_name" in done.stdout
+
+
+def test_cadvisor_pod_gets_the_docker_root(run_playbook, stub_helm, remote):
+    env, tmp = stub_helm
+    config = {"node_name": "n", "docker_root": "/srv/docker"}
+    vs = {"instances": [{"name": "cadpod", "component": "cadvisor", "form": "pod",
+                         "config": config}]}  # fmt: skip
+    try:
+        done = run_playbook("deploy", vs, inventory=remote, **env)
+        assert done.returncode == 0, done.stdout + done.stderr
+        values = yaml.safe_load((tmp / "values.yaml").read_text())
+        assert values["cadvisor"]["docker_root"] == "/srv/docker"
+    finally:
+        run_playbook("undeploy", vs, inventory=remote, **env)

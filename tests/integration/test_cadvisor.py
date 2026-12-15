@@ -55,3 +55,18 @@ def test_cadvisor_reports_labelled_containers(run_playbook, free_port):
     finally:
         docker("rm", "-f", "probe")
         run_playbook("undeploy", vars_for(free_port))
+
+
+def test_cadvisor_mounts_the_docker_root_it_is_given(run_playbook, free_port, tmp_path):
+    """Follow config.docker_root, as the log collector does."""
+    vs = vars_for(free_port)
+    vs["instances"][0]["config"]["docker_root"] = str(tmp_path)
+    try:
+        done = run_playbook("deploy", vs)
+        assert done.returncode == 0, done.stdout + done.stderr
+        mounts = json.loads(docker("inspect", "wb-cad").stdout)[0]["Mounts"]
+        assert {m["Destination"]: m["Source"] for m in mounts}[
+            "/var/lib/docker"
+        ].endswith(tmp_path.name)
+    finally:
+        run_playbook("undeploy", vs)

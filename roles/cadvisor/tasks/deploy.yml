@@ -25,6 +25,7 @@
       image: "{{ cadvisor_image }}"
       args: "{{ cadvisor_command }}"
       port: "{{ instance.config.port | default(8089) }}"
+      docker_root: "{{ instance.config.docker_root | default('/var/lib/docker') }}"
       # One instance per node, as in the container form.
       node_name: "{{ instance.config.node_name }}"
 
@@ -43,7 +44,7 @@
       - /:/rootfs:ro
       - /sys:/sys:ro
       - /sys/fs/cgroup:/sys/fs/cgroup:ro
-      - /var/lib/docker:/var/lib/docker:ro
+      - "{{ instance.config.docker_root | default('/var/lib/docker') }}:/var/lib/docker:ro"
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # Docker with the containerd image store: cAdvisor's docker factory needs containerd.
       - /run/containerd:/run/containerd:ro

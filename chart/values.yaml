@@ -41,3 +41,4 @@ cadvisor:
   enabled: false
   port: 8089  # the Service port; cAdvisor listens on 8080 in the pod
   node_name: ""
+  docker_root: /var/lib/docker
