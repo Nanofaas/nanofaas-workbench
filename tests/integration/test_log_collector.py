@@ -4,6 +4,7 @@ import socket
 import subprocess
 import time
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -131,6 +132,11 @@ def test_journal_replays_receipts_after_producer_removal(
     import uuid
     from urllib.parse import urlencode
 
+    # The journald log driver writes the daemon host's journal: Docker Desktop's
+    # is its VM's and rootless Docker's the user's, neither the one mounted here.
+    engine = docker("info", "--format", "{{.OperatingSystem}} {{.SecurityOptions}}")
+    if "Docker Desktop" in engine.stdout or "rootless" in engine.stdout:
+        pytest.skip("journald driver writes another host's journal")
     if not Path("/var/log/journal").is_dir() or not Path("/etc/machine-id").is_file():
         pytest.skip("persistent systemd journal required")
     vs, _, loki_port, _ = deployed
@@ -191,32 +197,35 @@ def test_journal_replays_receipts_after_producer_removal(
         }
     )
     url = f"http://127.0.0.1:{loki_port}/loki/api/v1/query_range?{params}"
+    expected = {f"{token}-{i}" for i in range(50)}
+
+    def received() -> Counter:
+        body = json.loads(urllib.request.urlopen(url, timeout=5).read())
+        return Counter(
+            json.loads(json.loads(line)["MESSAGE"])["executionId"]
+            for stream in body["data"]["result"]
+            for _, line in stream["values"]
+        )
+
     for _ in range(30):
         try:
-            body = json.loads(urllib.request.urlopen(url, timeout=5).read())
-            values = [
-                json.loads(line)
-                for stream in body["data"]["result"]
-                for _, line in stream["values"]
-            ]
-            identities = {
-                json.loads(value["MESSAGE"])["executionId"] for value in values
-            }
-            if len(identities) == 50:
-                assert identities == {f"{token}-{i}" for i in range(50)}
+            if set(received()) == expected:
                 break
-        except OSError:
+        # Loki starting up, or a line that is not a receipt yet.
+        except (OSError, ValueError, KeyError, TypeError):
             pass
         time.sleep(1)
     else:
         pytest.fail("journal receipts were lost after producer removal")
-    # The stored journal cursor also survives a collector restart.
+    # The stored journal cursor survives a restart: nothing is sent twice.
     assert docker("restart", "wb-lc").returncode == 0
     info = json.loads(docker("inspect", "wb-lc").stdout)[0]
     assert any(
         mount["Destination"] == "/var/log/journal" and not mount["RW"]
         for mount in info["Mounts"]
     )
+    time.sleep(15)  # longer than fluent-bit takes to re-read and flush
+    assert received() == Counter(expected)
 
 
 def _journal_vars(tmp_path, journal_dir, machine_id) -> dict:

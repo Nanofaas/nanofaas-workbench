@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Add `config.journal` to the container-form log collector: it mounts the host's
+  `/var/log/journal` and `/etc/machine-id` read-only, so receipts a producer wrote
+  to the journal survive its removal and a collector outage. Supply a Fluent Bit
+  systemd input; provision persistent journald storage and its limits first. The
+  role never changes Docker or journald settings.
+
 ## 0.3.0
 
 - Add metrics-only and final collector collection. Final collection stops owned

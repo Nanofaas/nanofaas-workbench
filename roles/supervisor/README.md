@@ -26,6 +26,11 @@ checked before Prometheus has scraped anything do not fault. After the grace the
 applies, counted from the later of the failure's start and the end of the grace: a failure
 that began inside the grace and is still going faults `toleratedSeconds` after the grace ends.
 
+**Security.** The API has no authentication. `GET` is read-only, but anyone who can reach
+the port can `PUT` and `DELETE` targets, and removing a target, or putting it again with
+another spec, also clears its fault. The container form listens on loopback by default; bind
+it, or expose the pod form's Service, only where every client is trusted.
+
 **`swap_quiet` callers: set `minAvailableBytes`.** Its 8 GiB default fits a large host only; on a
 smaller one the target fails at once.
 
