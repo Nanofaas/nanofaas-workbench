@@ -7,6 +7,13 @@
     fail_msg: "instance {{ instance.name }}: loadgen needs config.script and config.output_dir"
     quiet: true
 
+# It names a file in the role's files/scripts and lands in a shell command line.
+- name: Check the script name
+  ansible.builtin.assert:
+    that: instance.config.script is match('^[A-Za-z0-9][A-Za-z0-9._-]*\Z')
+    fail_msg: "instance {{ instance.name }}: config.script must be a bundled file name, such as one-shot.js"
+    quiet: true
+
 - name: Require the node owning the pod files
   ansible.builtin.assert:
     that:
@@ -59,7 +66,7 @@
   ansible.builtin.set_fact:
     loadgen_command: >-
       exec k6 run --quiet --log-format=json --log-output=file=/out/generator.jsonl
-      /scripts/{{ instance.config.script }} 2>/out/generator.stderr
+      /scripts/{{ instance.config.script | quote }} 2>/out/generator.stderr
     loadgen_user: >-
       {{ instance.config.user if instance.config.user is defined
          else common_caller_ids }}
@@ -144,10 +151,14 @@
         - not loadgen_container_prior.container.State.Running
 
     # A container that was created but never started has not run yet.
+    - name: Decide whether this deploy starts k6
+      ansible.builtin.set_fact:
+        loadgen_starts: >-
+          {{ not loadgen_container_prior.exists
+             or loadgen_container_prior.container.State.Status == 'created' }}
+
     - name: Start k6
-      when: >-
-        not loadgen_container_prior.exists
-        or loadgen_container_prior.container.State.Status == 'created'
+      when: loadgen_starts | bool
       ansible.builtin.include_role:
         name: nanofaas.workbench.common
         tasks_from: container_deploy
@@ -169,7 +180,7 @@
 
     # A job has no port: it counts as started when it runs or has already exited 0.
     - name: Wait for the job to have started
-      when: not loadgen_container_prior.exists
+      when: loadgen_starts | bool
       community.docker.docker_container_info:
         name: "wb-{{ instance.name }}"
       register: loadgen_state
@@ -180,7 +191,7 @@
       delay: 1
 
     - name: Fail fast when k6 exited non-zero
-      when: not loadgen_container_prior.exists
+      when: loadgen_starts | bool
       ansible.builtin.assert:
         that: loadgen_state.container.State.ExitCode == 0
         fail_msg: "instance {{ instance.name }}: k6 exited {{ loadgen_state.container.State.ExitCode }}; see generator.stderr in output_dir"
