@@ -10,18 +10,23 @@
     fail_msg: "instance {{ instance.name }}: log-collector needs config.port, storage_dir, config_files and loki"
     quiet: true
 
+- name: Find the config dir
+  ansible.builtin.include_role:
+    name: nanofaas.workbench.common
+    tasks_from: config_dir
+
 - name: Create the config dir
   ansible.builtin.file:
-    path: "/tmp/wb-{{ instance.name }}"
+    path: "{{ common_config_dir }}"
     state: directory
-    mode: "0755"
+    mode: "0700"
 
 # Both forms use these files: bind mounts (container) or the ConfigMap's content (pod).
 - name: Place the config files
   register: log_collector_config
   ansible.builtin.copy:
     src: "{{ instance.config.config_files[log_collector_file] }}"
-    dest: "/tmp/wb-{{ instance.name }}/{{ log_collector_file }}"
+    dest: "{{ common_config_dir }}/{{ log_collector_file }}"
     mode: "0644"
   loop: [fluent-bit.conf, parsers.conf]
   loop_control:
@@ -91,7 +96,7 @@
           {{ [
             (instance.config.docker_root | default('/var/lib/docker')) ~ '/containers:/var/log/containers:ro',
             instance.config.storage_dir ~ ':/var/lib/fluent-bit',
-            '/tmp/wb-' ~ instance.name ~ '/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro',
-            '/tmp/wb-' ~ instance.name ~ '/parsers.conf:/fluent-bit/etc/parsers.conf:ro'
+            common_config_dir ~ '/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro',
+            common_config_dir ~ '/parsers.conf:/fluent-bit/etc/parsers.conf:ro'
           ] + (['/var/log/journal:/var/log/journal:ro', '/etc/machine-id:/etc/machine-id:ro']
                if instance.config.journal | default(false) | bool else []) }}

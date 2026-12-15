@@ -70,6 +70,8 @@ def run_playbook(tool, collections_path, galaxy_deps, tmp_path):
         "ANSIBLE_COLLECTIONS_PATH": f"{collections_path}:{galaxy_deps}",
         "ANSIBLE_HOME": str(tmp_path / "ansible-home"),
         "ANSIBLE_NOCOLOR": "1",
+        # The roles keep config copies under it: one private tree per test.
+        "XDG_STATE_HOME": str(tmp_path / "state"),
     }
 
     def go(

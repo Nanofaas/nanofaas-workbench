@@ -20,7 +20,7 @@ Not a component: shared task files the component roles include.
   to `<collect_dir>/<inventory_hostname>/<instance>/<wb_archive>` and the scratch dir removed.
 - `pod_deploy.yml` installs the chart for one instance (inputs `wb_key`, `wb_values`, optional `wb_files`,
   `wb_files_dir`, `wb_cpu`, `wb_memory`, `wb_wait`); `pod_undeploy.yml` runs `helm uninstall`
-  (a missing release is success). The chart is copied to `/tmp/wb-<instance>/chart` on the target first (helm runs there); undeploy removes `/tmp/wb-<instance>`. `pod_collect_unsupported.yml` fails `collect` for pod-form instances of components that collect something.
+  (a missing release is success). The chart is copied to `<config dir>/chart` on the target first (helm runs there); undeploy removes the config dir. The config dir (`config_dir.yml`) is `${XDG_STATE_HOME:-$HOME/.local/state}/nanofaas-workbench/<instance>` of the connection user, mode 0700: it survives reboots, unlike `/tmp`, and no other user can replace what the containers mount from it. Undeploy also removes a `/tmp/wb-<instance>` left by 0.4.0. `pod_collect_unsupported.yml` fails `collect` for pod-form instances of components that collect something.
 
 ## Pod form
 

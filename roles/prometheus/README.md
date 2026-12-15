@@ -12,7 +12,7 @@ tunnels), listening on `<bind>:<port>` via `--web.listen-address`; admin API ena
 | `retention` | `7d` | |
 | `jobs` | `{}` | `{<job>: [{target: "host:port", labels: {…}}]}`; every job has `honor_timestamps: false`; an empty list is valid |
 
-The rendered config is `/tmp/wb-<instance>/prometheus.yml`; a changed file restarts the container.
+The rendered config is `<config dir>/prometheus.yml` (see [common](../common/README.md)); a changed file restarts the container.
 
 `collect`: POST `/api/v1/admin/tsdb/snapshot`, archive the snapshot (under `data_dir/snapshots`) to
 `<collect_dir>/<inventory_hostname>/<instance>/prometheus-snapshot.tar.gz`. Image pinned by digest (`prometheus_image`,

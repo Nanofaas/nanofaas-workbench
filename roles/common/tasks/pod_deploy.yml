@@ -1,12 +1,24 @@
 ---
 # Inputs: instance, wb_key (the chart's values key for the component, e.g. log_collector),
 # wb_values (the component's values: image, args, port, ...); optional wb_files (names of files in
-# wb_files_dir, default /tmp/wb-<instance>, on the target host: they go into the ConfigMap byte for
+# wb_files_dir, default common_config_dir, on the target host: they go into the ConfigMap byte for
 # byte), wb_cpu and wb_memory (resources when the instance has no cpuset; '' or unset = none), wb_wait (default true).
 # instance.config.kubeconfig and instance.config.namespace (default "default") are optional.
+# Callers with config files already did this; node-exporter, cAdvisor and the supervisor did not.
+- name: Find the config dir
+  ansible.builtin.include_role:
+    name: nanofaas.workbench.common
+    tasks_from: config_dir
+
+- name: Create the config dir
+  ansible.builtin.file:
+    path: "{{ common_config_dir }}"
+    state: directory
+    mode: "0700"
+
 - name: Read the rendered config files
   ansible.builtin.slurp:
-    src: "{{ wb_files_dir | default('/tmp/wb-' ~ instance.name) }}/{{ wb_file }}"
+    src: "{{ wb_files_dir | default(common_config_dir) }}/{{ wb_file }}"
   loop: "{{ wb_files | default([]) }}"
   # Not `item`: the caller's `instance` is `{{ item }}` and would be re-read through it.
   loop_control:
@@ -32,13 +44,13 @@
 - name: Copy the chart to the target
   ansible.builtin.copy:
     src: "{{ role_path }}/../../chart"
-    dest: "/tmp/wb-{{ instance.name }}/"
+    dest: "{{ common_config_dir }}/"
     mode: preserve
 
 - name: Install the release
   kubernetes.core.helm:
     name: "wb-{{ instance.name }}"
-    chart_ref: "/tmp/wb-{{ instance.name }}/chart"
+    chart_ref: "{{ common_config_dir }}/chart"
     release_namespace: "{{ instance.config.namespace | default('default') }}"
     kubeconfig: "{{ instance.config.kubeconfig | default(omit) }}"
     wait: "{{ wb_wait | default(true) }}"

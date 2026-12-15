@@ -98,7 +98,9 @@ def test_log_collector_pod_without_limits_on_a_remote_target(
         done = run_playbook("deploy", vs, inventory=remote, **env)
         assert done.returncode == 0, done.stdout + done.stderr
         # helm got a chart that exists on the target, not the controller's path
-        assert (tmp / "chart.log").read_text().strip() == "/tmp/wb-lcpod/chart"
+        assert (tmp / "chart.log").read_text().strip() == str(
+            tmp / "state/nanofaas-workbench/lcpod/chart"
+        )
         values = yaml.safe_load((tmp / "values.yaml").read_text())
         assert values["log_collector"]["resources"] == {}
         assert "Omit" not in json.dumps(values)
@@ -110,7 +112,7 @@ def test_log_collector_pod_without_limits_on_a_remote_target(
     finally:
         gone = run_playbook("undeploy", vs, inventory=remote, **env)
     assert gone.returncode == 0, gone.stdout + gone.stderr
-    assert not Path("/tmp/wb-lcpod").exists()
+    assert not (tmp / "state/nanofaas-workbench/lcpod").exists()
 
 
 def test_log_collector_pod_limits_become_resources(run_playbook, stub_helm, remote):
@@ -180,7 +182,7 @@ def test_loadgen_pod_starts_only_when_missing(run_playbook, stub_helm, remote):
     finally:
         gone = run_playbook("undeploy", vs, inventory=remote, **env)
     assert gone.returncode == 0, gone.stdout + gone.stderr
-    assert not Path("/tmp/wb-lgpod").exists()
+    assert not (tmp / "state/nanofaas-workbench/lgpod").exists()
 
 
 @pytest.mark.parametrize(
@@ -194,16 +196,16 @@ def test_loadgen_pod_starts_only_when_missing(run_playbook, stub_helm, remote):
 def test_pod_undeploy_leaves_no_scratch_dir(
     run_playbook, stub_helm, remote, component, config
 ):
-    env, _ = stub_helm
+    env, tmp = stub_helm
     name = f"scratch-{component}"
     vs = {"instances": [{"name": name, "component": component, "form": "pod",
                          "config": config}]}  # fmt: skip
     done = run_playbook("deploy", vs, inventory=remote, **env)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert Path(f"/tmp/wb-{name}").exists()
+    assert (tmp / f"state/nanofaas-workbench/{name}").exists()
     gone = run_playbook("undeploy", vs, inventory=remote, **env)
     assert gone.returncode == 0, gone.stdout + gone.stderr
-    assert not Path(f"/tmp/wb-{name}").exists()
+    assert not (tmp / f"state/nanofaas-workbench/{name}").exists()
 
 
 @pytest.mark.parametrize("component", ["prometheus", "supervisor"])

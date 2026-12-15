@@ -15,18 +15,23 @@
     quiet: true
   when: (instance.form | default('container')) == 'pod'
 
+- name: Find the config dir
+  ansible.builtin.include_role:
+    name: nanofaas.workbench.common
+    tasks_from: config_dir
+
 - name: Create the config dir
   ansible.builtin.file:
-    path: "/tmp/wb-{{ instance.name }}"
+    path: "{{ common_config_dir }}"
     state: directory
-    mode: "0755"
+    mode: "0700"
 
 # Both forms use this file: a bind mount (container) or the ConfigMap's content (pod).
 - name: Render the config
   register: prometheus_config
   ansible.builtin.template:
     src: prometheus.yml.j2
-    dest: "/tmp/wb-{{ instance.name }}/prometheus.yml"
+    dest: "{{ common_config_dir }}/prometheus.yml"
     mode: "0644"
 
 - name: Work out the command line
@@ -80,5 +85,5 @@
         wb_network_mode: host
         wb_command: "{{ prometheus_command + ['--web.enable-admin-api'] }}"
         wb_volumes:
-          - "/tmp/wb-{{ instance.name }}/prometheus.yml:/etc/prometheus/prometheus.yml:ro"
+          - "{{ common_config_dir }}/prometheus.yml:/etc/prometheus/prometheus.yml:ro"
           - "{{ instance.config.data_dir }}:/prometheus"

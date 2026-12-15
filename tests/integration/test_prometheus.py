@@ -53,7 +53,8 @@ def test_empty_job_is_valid(run_playbook, free_port, tmp_path):
         assert done.returncode == 0, done.stdout + done.stderr
         check = docker(
             "run", "--rm", "--entrypoint", "promtool",
-            "-v", "/tmp/wb-pr/prometheus.yml:/c.yml:ro", IMAGE,
+            "-v", f"{tmp_path}/state/nanofaas-workbench/pr/prometheus.yml:/c.yml:ro",
+            IMAGE,
             "check", "config", "/c.yml",
         )  # fmt: skip
         assert check.returncode == 0, check.stdout + check.stderr
@@ -66,7 +67,9 @@ def test_scrape_time_not_honored(run_playbook, free_port, tmp_path):
     vs = prom_vars(free_port, tmp_path / "d", jobs)
     try:
         assert run_playbook("deploy", vs).returncode == 0
-        cfg = yaml.safe_load(Path("/tmp/wb-pr/prometheus.yml").read_text())
+        cfg = yaml.safe_load(
+            (tmp_path / "state/nanofaas-workbench/pr/prometheus.yml").read_text()
+        )
         assert [j["honor_timestamps"] for j in cfg["scrape_configs"]] == [False] * 2
     finally:
         run_playbook("undeploy", vs)

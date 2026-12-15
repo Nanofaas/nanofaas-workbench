@@ -8,8 +8,16 @@
     state: absent
     wait: true
 
-# The chart copy and any rendered config files: pod_deploy's scratch dir.
-- name: Remove the scratch dir
+# The chart copy and any rendered config files: pod_deploy's dir, and any 0.4.0 left in /tmp.
+- name: Find the config dir
+  ansible.builtin.include_role:
+    name: nanofaas.workbench.common
+    tasks_from: config_dir
+
+- name: Remove the config copies
   ansible.builtin.file:
-    path: "/tmp/wb-{{ instance.name }}"
+    path: "{{ wb_dir }}"
     state: absent
+  loop: ["{{ common_config_dir }}", "/tmp/wb-{{ instance.name }}"]
+  loop_control:
+    loop_var: wb_dir

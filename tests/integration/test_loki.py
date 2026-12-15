@@ -111,7 +111,8 @@ def test_changed_config_file_is_applied_on_redeploy(run_playbook, free_port, tmp
         assert "ingestion_rate_mb: 5" in served_config(free_port)
     finally:
         run_playbook("undeploy", vs)
-        assert not Path("/tmp/wb-lk").exists()  # undeploy removes the config copy
+        # undeploy removes the config copy
+        assert not (tmp_path / "state/nanofaas-workbench/lk").exists()
 
 
 def test_missing_required_config_fails_clearly(run_playbook, free_port):
@@ -175,3 +176,38 @@ def test_collect_fetches_tarball_from_a_remote_host(run_playbook, free_port, tmp
     with tarfile.open(tarball) as t:
         assert "./chunk" in t.getnames()
     assert not Path("/tmp/wb-lk-data.tar.gz").exists()  # remote copy removed
+
+
+def test_config_lives_in_a_private_state_dir(run_playbook, free_port, tmp_path):
+    """Keep config copies where a reboot or another user cannot touch them.
+
+    Reproduced: they lived in /tmp/wb-<instance>, wiped at boot while the
+    container restarted onto an empty directory Docker made in its place.
+    """
+    config_dir = tmp_path / "state/nanofaas-workbench/lk"
+    legacy = Path("/tmp/wb-lk")
+    vs = vars_for(free_port, tmp_path / "d")
+    try:
+        done = run_playbook("deploy", vs)
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert (config_dir / "loki.yaml").is_file()
+        assert config_dir.stat().st_mode & 0o777 == 0o700
+        assert not legacy.exists()
+        legacy.mkdir()  # a 0.4.0 copy left behind
+    finally:
+        run_playbook("undeploy", vs)
+    assert not config_dir.exists()
+    assert not legacy.exists()
+
+
+def test_no_home_is_refused_clearly(run_playbook, free_port, tmp_path):
+    done = run_playbook(
+        "deploy",
+        vars_for(free_port, tmp_path / "d"),
+        HOME="",
+        XDG_STATE_HOME="",
+        ANSIBLE_LOCAL_TEMP=str(tmp_path / "t"),
+        ANSIBLE_REMOTE_TEMP=str(tmp_path / "t"),
+    )
+    assert done.returncode != 0
+    assert "cannot place the config of lk" in done.stdout

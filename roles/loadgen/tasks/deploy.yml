@@ -16,16 +16,27 @@
     quiet: true
   when: (instance.form | default('container')) == 'pod'
 
+- name: Find the config dir
+  ansible.builtin.include_role:
+    name: nanofaas.workbench.common
+    tasks_from: config_dir
+
+- name: Create the config dir
+  ansible.builtin.file:
+    path: "{{ common_config_dir }}"
+    state: directory
+    mode: "0700"
+
 - name: Create the scripts dir
   ansible.builtin.file:
-    path: "/tmp/wb-{{ instance.name }}/scripts"
+    path: "{{ common_config_dir }}/scripts"
     state: directory
     mode: "0755"
 
 - name: Install the bundled script
   ansible.builtin.copy:
     src: "scripts/{{ instance.config.script }}"
-    dest: "/tmp/wb-{{ instance.name }}/scripts/{{ instance.config.script }}"
+    dest: "{{ common_config_dir }}/scripts/{{ instance.config.script }}"
     mode: "0644"
 
 - name: Create the output dir when missing
@@ -84,7 +95,7 @@
         tasks_from: pod_deploy
       vars:
         wb_key: loadgen
-        wb_files_dir: "/tmp/wb-{{ instance.name }}/scripts"
+        wb_files_dir: "{{ common_config_dir }}/scripts"
         wb_files: ["{{ instance.config.script }}"]
         # A Job is not "ready": its status is polled below.
         wb_wait: false
@@ -151,7 +162,7 @@
         wb_env: "{{ loadgen_env }}"
         # Caller mounts are read-only; only the output dir is writable.
         wb_volumes: >-
-          {{ ['/tmp/wb-' ~ instance.name ~ '/scripts:/scripts:ro', instance.config.output_dir ~ ':/out']
+          {{ [common_config_dir ~ '/scripts:/scripts:ro', instance.config.output_dir ~ ':/out']
              + (instance.config.mounts | default({}) | dict2items
                 | map(attribute='key') | zip(instance.config.mounts | default({}) | dict2items | map(attribute='value'))
                 | map('join', ':') | map('regex_replace', '$', ':ro') | list) }}
