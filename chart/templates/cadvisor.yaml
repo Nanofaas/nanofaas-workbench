@@ -28,7 +28,7 @@ spec:
   volumes:
     - {name: rootfs, hostPath: {path: /, type: Directory}}
     - {name: sys, hostPath: {path: /sys, type: Directory}}
-    - {name: docker, hostPath: {path: /var/lib/docker, type: Directory}}
+    - {name: docker, hostPath: {path: {{ .docker_root | quote }}, type: Directory}}
     - {name: docker-sock, hostPath: {path: /var/run/docker.sock, type: Socket}}
     - {name: containerd, hostPath: {path: /run/containerd, type: Directory}}
 {{- end }}{{ end }}

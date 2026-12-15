@@ -1,0 +1,25 @@
+---
+# Inputs: instance. Sets common_config_dir, where the instance's config copies live:
+# ${XDG_STATE_HOME:-$HOME/.local/state}/nanofaas-workbench/<instance> on the target. Private
+# to the connection user and kept across reboots, unlike /tmp, which a reboot empties while
+# the containers restart onto the paths they bind.
+- name: Find the state dir of the connection user
+  ansible.builtin.command:
+    argv: [sh, -c, 'printf %s "${XDG_STATE_HOME:-${HOME:?}/.local/state}"']
+  register: common_state_home
+  changed_when: false
+  failed_when: false
+
+- name: Refuse a target without one
+  ansible.builtin.assert:
+    that:
+      - common_state_home.rc == 0
+      - common_state_home.stdout is match('/')
+    fail_msg: >-
+      cannot place the config of {{ instance.name }}: neither XDG_STATE_HOME nor HOME is
+      an absolute path on {{ inventory_hostname }}
+    quiet: true
+
+- name: Remember the config dir
+  ansible.builtin.set_fact:
+    common_config_dir: "{{ common_state_home.stdout }}/nanofaas-workbench/{{ instance.name }}"

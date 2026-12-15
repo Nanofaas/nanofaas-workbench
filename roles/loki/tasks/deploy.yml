@@ -7,18 +7,23 @@
     fail_msg: "instance {{ instance.name }}: loki needs config.port and config.data_dir"
     quiet: true
 
+- name: Find the config dir
+  ansible.builtin.include_role:
+    name: nanofaas.workbench.common
+    tasks_from: config_dir
+
 - name: Create the config dir
   ansible.builtin.file:
-    path: "/tmp/wb-{{ instance.name }}"
+    path: "{{ common_config_dir }}"
     state: directory
-    mode: "0755"
+    mode: "0700"
 
 # Both forms use this file: a bind mount (container) or the ConfigMap's content (pod).
 - name: Place the config file
   register: loki_config
   ansible.builtin.copy:
     src: "{{ instance.config.config_file | default('loki.yaml') }}"
-    dest: "/tmp/wb-{{ instance.name }}/loki.yaml"
+    dest: "{{ common_config_dir }}/loki.yaml"
     mode: "0644"
 
 - name: Run Loki (pod form)
@@ -62,5 +67,5 @@
         wb_command:
           - -config.file=/etc/loki/loki.yaml
         wb_volumes:
-          - "/tmp/wb-{{ instance.name }}/loki.yaml:/etc/loki/loki.yaml:ro"
+          - "{{ common_config_dir }}/loki.yaml:/etc/loki/loki.yaml:ro"
           - "{{ instance.config.data_dir }}:/loki"

@@ -98,7 +98,9 @@ def test_log_collector_pod_without_limits_on_a_remote_target(
         done = run_playbook("deploy", vs, inventory=remote, **env)
         assert done.returncode == 0, done.stdout + done.stderr
         # helm got a chart that exists on the target, not the controller's path
-        assert (tmp / "chart.log").read_text().strip() == "/tmp/wb-lcpod/chart"
+        assert (tmp / "chart.log").read_text().strip() == str(
+            tmp / "state/nanofaas-workbench/lcpod/chart"
+        )
         values = yaml.safe_load((tmp / "values.yaml").read_text())
         assert values["log_collector"]["resources"] == {}
         assert "Omit" not in json.dumps(values)
@@ -110,7 +112,7 @@ def test_log_collector_pod_without_limits_on_a_remote_target(
     finally:
         gone = run_playbook("undeploy", vs, inventory=remote, **env)
     assert gone.returncode == 0, gone.stdout + gone.stderr
-    assert not Path("/tmp/wb-lcpod").exists()
+    assert not (tmp / "state/nanofaas-workbench/lcpod").exists()
 
 
 def test_log_collector_pod_limits_become_resources(run_playbook, stub_helm, remote):
@@ -180,7 +182,7 @@ def test_loadgen_pod_starts_only_when_missing(run_playbook, stub_helm, remote):
     finally:
         gone = run_playbook("undeploy", vs, inventory=remote, **env)
     assert gone.returncode == 0, gone.stdout + gone.stderr
-    assert not Path("/tmp/wb-lgpod").exists()
+    assert not (tmp / "state/nanofaas-workbench/lgpod").exists()
 
 
 @pytest.mark.parametrize(
@@ -194,16 +196,16 @@ def test_loadgen_pod_starts_only_when_missing(run_playbook, stub_helm, remote):
 def test_pod_undeploy_leaves_no_scratch_dir(
     run_playbook, stub_helm, remote, component, config
 ):
-    env, _ = stub_helm
+    env, tmp = stub_helm
     name = f"scratch-{component}"
     vs = {"instances": [{"name": name, "component": component, "form": "pod",
                          "config": config}]}  # fmt: skip
     done = run_playbook("deploy", vs, inventory=remote, **env)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert Path(f"/tmp/wb-{name}").exists()
+    assert (tmp / f"state/nanofaas-workbench/{name}").exists()
     gone = run_playbook("undeploy", vs, inventory=remote, **env)
     assert gone.returncode == 0, gone.stdout + gone.stderr
-    assert not Path(f"/tmp/wb-{name}").exists()
+    assert not (tmp / f"state/nanofaas-workbench/{name}").exists()
 
 
 @pytest.mark.parametrize("component", ["prometheus", "supervisor"])
@@ -292,5 +294,39 @@ def test_node_exporter_pod_respects_cpufreq(run_playbook, stub_helm, remote, cpu
             "args"
         ]
         assert ("--no-collector.cpufreq" in args) is (not cpufreq)
+    finally:
+        run_playbook("undeploy", vs, inventory=remote, **env)
+
+
+def test_journal_on_a_pod_is_refused_before_helm(run_playbook, stub_helm, remote):
+    env, tmp = stub_helm
+    done = run_playbook("deploy", lc_vars("lcj", journal=True), inventory=remote, **env)
+    assert done.returncode != 0
+    assert "config.journal is supported only in container form" in done.stdout
+    assert not (tmp / "values.yaml").exists()
+
+
+def test_a_loadgen_pod_that_never_starts_says_why(run_playbook, stub_helm):
+    env, tmp = stub_helm
+    (tmp / "job.state").write_text("1//")
+    (tmp / "pod.state").write_text("Pending")
+    vs = lg_vars("stuck", tmp / "out")
+    vs["loadgen_pod_start_retries"] = 1
+    done = run_playbook("deploy", vs, **env)
+    assert done.returncode != 0
+    assert "did not start" in done.stdout
+    assert "output_dir" in done.stdout and "node_name" in done.stdout
+
+
+def test_cadvisor_pod_gets_the_docker_root(run_playbook, stub_helm, remote):
+    env, tmp = stub_helm
+    config = {"node_name": "n", "docker_root": "/srv/docker"}
+    vs = {"instances": [{"name": "cadpod", "component": "cadvisor", "form": "pod",
+                         "config": config}]}  # fmt: skip
+    try:
+        done = run_playbook("deploy", vs, inventory=remote, **env)
+        assert done.returncode == 0, done.stdout + done.stderr
+        values = yaml.safe_load((tmp / "values.yaml").read_text())
+        assert values["cadvisor"]["docker_root"] == "/srv/docker"
     finally:
         run_playbook("undeploy", vs, inventory=remote, **env)

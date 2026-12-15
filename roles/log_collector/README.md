@@ -14,6 +14,7 @@ fluent-bit shipping container logs to Loki. Container form: **host network**; re
 | `collect_mode` | `snapshot` | `metrics` reads only counters; `snapshot` also archives remote storage; `final` stops the owned collector and archives storage on every host, including localhost |
 | `stop_timeout` | `15` | seconds allowed for graceful shutdown during final collection |
 | `env` | `{}` | extra environment (e.g. the `NANOFAAS_*` values the nanoFaaS config reads) |
+| `journal` | `false` | container form only: mounts `/var/log/journal` and `/etc/machine-id` read-only (both must exist; the config files select the systemd input) |
 
 A changed config file restarts the container.
 

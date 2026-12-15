@@ -7,6 +7,13 @@
     fail_msg: "instance {{ instance.name }}: loadgen needs config.script and config.output_dir"
     quiet: true
 
+# It names a file in the role's files/scripts and lands in a shell command line.
+- name: Check the script name
+  ansible.builtin.assert:
+    that: instance.config.script is match('^[A-Za-z0-9][A-Za-z0-9._-]*\Z')
+    fail_msg: "instance {{ instance.name }}: config.script must be a bundled file name, such as one-shot.js"
+    quiet: true
+
 - name: Require the node owning the pod files
   ansible.builtin.assert:
     that:
@@ -16,16 +23,27 @@
     quiet: true
   when: (instance.form | default('container')) == 'pod'
 
+- name: Find the config dir
+  ansible.builtin.include_role:
+    name: nanofaas.workbench.common
+    tasks_from: config_dir
+
+- name: Create the config dir
+  ansible.builtin.file:
+    path: "{{ common_config_dir }}"
+    state: directory
+    mode: "0700"
+
 - name: Create the scripts dir
   ansible.builtin.file:
-    path: "/tmp/wb-{{ instance.name }}/scripts"
+    path: "{{ common_config_dir }}/scripts"
     state: directory
     mode: "0755"
 
 - name: Install the bundled script
   ansible.builtin.copy:
     src: "scripts/{{ instance.config.script }}"
-    dest: "/tmp/wb-{{ instance.name }}/scripts/{{ instance.config.script }}"
+    dest: "{{ common_config_dir }}/scripts/{{ instance.config.script }}"
     mode: "0644"
 
 - name: Create the output dir when missing
@@ -48,7 +66,7 @@
   ansible.builtin.set_fact:
     loadgen_command: >-
       exec k6 run --quiet --log-format=json --log-output=file=/out/generator.jsonl
-      /scripts/{{ instance.config.script }} 2>/out/generator.stderr
+      /scripts/{{ instance.config.script | quote }} 2>/out/generator.stderr
     loadgen_user: >-
       {{ instance.config.user if instance.config.user is defined
          else common_caller_ids }}
@@ -84,7 +102,7 @@
         tasks_from: pod_deploy
       vars:
         wb_key: loadgen
-        wb_files_dir: "/tmp/wb-{{ instance.name }}/scripts"
+        wb_files_dir: "{{ common_config_dir }}/scripts"
         wb_files: ["{{ instance.config.script }}"]
         # A Job is not "ready": its status is polled below.
         wb_wait: false
@@ -99,16 +117,27 @@
 
     # .status.active counts Pending pods too; observe the actual pod phase on retries.
     - name: Wait for the pod to have started
-      ansible.builtin.command:
-        argv: >-
-          {{ ['kubectl'] + (['--kubeconfig', instance.config.kubeconfig] if instance.config.kubeconfig is defined else [])
-             + ['-n', instance.config.namespace | default('default'), 'get', 'pods',
-                '-l', 'job-name=wb-' ~ instance.name, '-o', 'jsonpath={.items[*].status.phase}'] }}
-      register: loadgen_pods
-      until: loadgen_pods.stdout.split() | intersect(['Running', 'Succeeded', 'Failed']) | length > 0
-      retries: 60
-      delay: 2
-      changed_when: false
+      block:
+        - name: Read the pod phase until it has started
+          ansible.builtin.command:
+            argv: >-
+              {{ ['kubectl'] + (['--kubeconfig', instance.config.kubeconfig] if instance.config.kubeconfig is defined else [])
+                 + ['-n', instance.config.namespace | default('default'), 'get', 'pods',
+                    '-l', 'job-name=wb-' ~ instance.name, '-o', 'jsonpath={.items[*].status.phase}'] }}
+          register: loadgen_pods
+          until: loadgen_pods.stdout.split() | intersect(['Running', 'Succeeded', 'Failed']) | length > 0
+          retries: "{{ loadgen_pod_start_retries }}"
+          delay: 2
+          changed_when: false
+      rescue:
+        # The usual cause: a hostPath of type Directory that is not on the node.
+        - name: Say why it may not have started
+          ansible.builtin.fail:
+            msg: >-
+              instance {{ instance.name }}: the k6 pod did not start (phase
+              {{ loadgen_pods.stdout | default('') | trim or 'unknown' }}); check that output_dir
+              {{ instance.config.output_dir }} and every mount source exist on node_name
+              {{ instance.config.node_name }}, and see `kubectl describe pod -l job-name=wb-{{ instance.name }}`
 
     - name: Fail fast when k6 failed
       ansible.builtin.assert:
@@ -133,10 +162,14 @@
         - not loadgen_container_prior.container.State.Running
 
     # A container that was created but never started has not run yet.
+    - name: Decide whether this deploy starts k6
+      ansible.builtin.set_fact:
+        loadgen_starts: >-
+          {{ not loadgen_container_prior.exists
+             or loadgen_container_prior.container.State.Status == 'created' }}
+
     - name: Start k6
-      when: >-
-        not loadgen_container_prior.exists
-        or loadgen_container_prior.container.State.Status == 'created'
+      when: loadgen_starts | bool
       ansible.builtin.include_role:
         name: nanofaas.workbench.common
         tasks_from: container_deploy
@@ -151,14 +184,14 @@
         wb_env: "{{ loadgen_env }}"
         # Caller mounts are read-only; only the output dir is writable.
         wb_volumes: >-
-          {{ ['/tmp/wb-' ~ instance.name ~ '/scripts:/scripts:ro', instance.config.output_dir ~ ':/out']
+          {{ [common_config_dir ~ '/scripts:/scripts:ro', instance.config.output_dir ~ ':/out']
              + (instance.config.mounts | default({}) | dict2items
                 | map(attribute='key') | zip(instance.config.mounts | default({}) | dict2items | map(attribute='value'))
                 | map('join', ':') | map('regex_replace', '$', ':ro') | list) }}
 
     # A job has no port: it counts as started when it runs or has already exited 0.
     - name: Wait for the job to have started
-      when: not loadgen_container_prior.exists
+      when: loadgen_starts | bool
       community.docker.docker_container_info:
         name: "wb-{{ instance.name }}"
       register: loadgen_state
@@ -169,7 +202,7 @@
       delay: 1
 
     - name: Fail fast when k6 exited non-zero
-      when: not loadgen_container_prior.exists
+      when: loadgen_starts | bool
       ansible.builtin.assert:
         that: loadgen_state.container.State.ExitCode == 0
         fail_msg: "instance {{ instance.name }}: k6 exited {{ loadgen_state.container.State.ExitCode }}; see generator.stderr in output_dir"

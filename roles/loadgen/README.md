@@ -40,6 +40,8 @@ For pod form, `config.node_name` is required: this is the node that owns the
 schedule mounts, output directory and any loopback endpoints. Provision these
 directories on that node before deploy; the Ansible controller does not create
 them. All hostPath mounts require existing directories. Deploy waits up to two
-minutes for a Running or successfully completed pod; Pending is not started.
+minutes (`loadgen_pod_start_retries` polls, 2 s apart) for a Running or completed
+pod; a pod still Pending fails deploy with a message naming `output_dir` and
+`node_name`, the usual cause.
 An existing running job is reused, and a completed job must be undeployed before
 another run, to avoid duplicating load.

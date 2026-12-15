@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # main only: a pull request's branch already runs through pull_request.
   push:
+    branches: [main]
   pull_request:
     branches: [main]
 

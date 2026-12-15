@@ -189,3 +189,13 @@ def test_loadgen_chart_requires_node_name(tmp_path):
     done = helm(tmp_path, "template", vals)
     assert done.returncode != 0
     assert "loadgen.node_name is required" in done.stderr
+
+
+def test_cadvisor_reads_the_docker_root_it_is_given(tmp_path):
+    vals = values("cadvisor")
+    vals["cadvisor"]["docker_root"] = "/srv/docker"
+    out = helm(tmp_path, "template", vals)
+    assert out.returncode == 0, out.stderr
+    pod = next(o for o in objects(out.stdout) if o["kind"] == "Pod")
+    paths = {v["name"]: v["hostPath"]["path"] for v in pod["spec"]["volumes"]}
+    assert paths["docker"] == "/srv/docker"

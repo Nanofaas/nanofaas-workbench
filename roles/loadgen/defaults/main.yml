@@ -1,3 +1,5 @@
 ---
 # grafana/k6 2.3.0 (multi-arch index digest)
 loadgen_image: grafana/k6@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8
+# Pod form: polls of the k6 pod's phase, 2 s apart, before deploy gives up.
+loadgen_pod_start_retries: 60

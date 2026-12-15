@@ -168,3 +168,34 @@ def test_deploy_starts_a_container_that_was_created_but_never_started(
         assert wait_state(container, "exited") == "exited 0"
     finally:
         run_playbook("undeploy", vs)
+
+
+@pytest.mark.docker
+def test_a_reused_created_container_that_fails_fails_the_deploy(
+    run_playbook, tmp_path, echo
+):
+    """Check the exit of every container this deploy starts.
+
+    Reproduced: a pre-created container was started but its exit never
+    checked, so a k6 that failed at once still deployed.
+    """
+    vs, _, container = loadgen_vars(tmp_path, echo, 1)
+    vs["instances"][0]["config"]["env"]["ONE_SHOT_SCHEDULE"] = "/sched/missing.json"
+    docker("rm", "-f", container)
+    assert docker("create", "--name", container, "busybox", "true").returncode == 0
+    try:
+        done = run_playbook("deploy", vs)
+        assert done.returncode != 0
+        assert "k6 exited" in done.stdout
+    finally:
+        run_playbook("undeploy", vs)
+
+
+@pytest.mark.parametrize("script", ["../tasks/deploy.yml", "a b.js", "x.js;true"])
+def test_the_script_must_be_a_bundled_file_name(run_playbook, tmp_path, script):
+    vs, _, container = loadgen_vars(tmp_path, "http://127.0.0.1:1", 1)
+    vs["instances"][0]["config"]["script"] = script
+    done = run_playbook("deploy", vs)
+    assert done.returncode != 0
+    assert "script must be a bundled file name" in done.stdout
+    assert docker("inspect", container).returncode != 0
