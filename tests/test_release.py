@@ -76,3 +76,18 @@ def test_ci_smoke_tests_the_consumer_install_path():
     assert 'ansible-galaxy collection install "git+file://' in run
     assert "ansible_collections/nanofaas/workbench/playbooks" in run
     assert '"$pb/deploy.yml"' in run
+
+
+def test_a_published_version_is_never_overwritten():
+    """Refuse a tag whose release or image exists, before building anything.
+
+    Reproduced: pushing a tag again rebuilt the image under the same tag and
+    replaced the release tarball (`--clobber`), so a pinned version changed.
+    """
+    text = (ROOT / ".github/workflows/release.yml").read_text()
+    assert "--clobber" not in text
+    jobs = yaml.safe_load(text)["jobs"]
+    verify = "\n".join(s.get("run", "") for s in jobs["verify"]["steps"])
+    assert 'gh release view "$GITHUB_REF_NAME"' in verify
+    assert "docker buildx imagetools inspect" in verify
+    assert "ghcr.io/nanofaas/workbench-supervisor:$version" in verify

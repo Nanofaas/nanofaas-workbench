@@ -4,7 +4,9 @@ import yaml
 
 
 def test_collection_builds(built_tarball: Path):
-    assert built_tarball.name == "nanofaas-workbench-0.4.0.tar.gz"
+    root = Path(__file__).parents[1]
+    version = yaml.safe_load((root / "galaxy.yml").read_text())["version"]
+    assert built_tarball.name == f"nanofaas-workbench-{version}.tar.gz"
 
 
 def test_installs_and_resolves_playbooks(tool, ansible_env, tmp_path: Path):

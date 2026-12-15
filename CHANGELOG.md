@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.1
+
+- Config copies move from `/tmp/wb-<instance>` to
+  `${XDG_STATE_HOME:-$HOME/.local/state}/nanofaas-workbench/<instance>` (mode 0700):
+  a reboot no longer leaves restarted containers on empty directories, and no other
+  user can replace them. Undeploy also removes a 0.4.0 copy left in `/tmp`.
+- `config.journal` refuses a missing journal directory or machine ID file instead
+  of letting Docker create them; the pod-form refusal has its own message.
+- loadgen: `config.script` must be a plain bundled file name, and a reused
+  created-but-unstarted container has its exit checked like a new one. A pod that
+  never starts fails with a message naming `output_dir` and `node_name`.
+- cAdvisor takes `config.docker_root`, as the log collector does.
+- Releases refuse a version whose GitHub release or supervisor image already exists.
+
 ## 0.4.0
 
 - Add `config.journal` to the container-form log collector: it mounts the host's

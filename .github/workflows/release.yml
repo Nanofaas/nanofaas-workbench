@@ -32,6 +32,18 @@ jobs:
             && grep -Fqx "appVersion: \"$version\"" chart/Chart.yaml \
             || { echo "chart/Chart.yaml version/appVersion is not $version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A published version is never rebuilt or replaced: callers pin it.
+      - name: Refuse a version already published
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          version: ${{ steps.check.outputs.version }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "release $GITHUB_REF_NAME exists; publish a new version instead"; exit 1
+          fi
+          if docker buildx imagetools inspect "ghcr.io/nanofaas/workbench-supervisor:$version" >/dev/null 2>&1; then
+            echo "image ghcr.io/nanofaas/workbench-supervisor:$version exists; publish a new version instead"; exit 1
+          fi
 
   image:
     needs: verify
@@ -80,10 +92,5 @@ jobs:
         run: |
           tarball="dist/nanofaas-workbench-$VERSION.tar.gz"
           notes="Supervisor image: ghcr.io/nanofaas/workbench-supervisor:$VERSION@$DIGEST"
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$tarball" --clobber
-            gh release edit "$GITHUB_REF_NAME" --notes "$notes"
-          else
-            gh release create "$GITHUB_REF_NAME" "$tarball" \
-              --title "$GITHUB_REF_NAME" --notes "$notes"
-          fi
+          gh release create "$GITHUB_REF_NAME" "$tarball" \
+            --title "$GITHUB_REF_NAME" --notes "$notes"
