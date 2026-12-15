@@ -6,9 +6,44 @@
       - instance.config.storage_dir is defined
       - instance.config.config_files is defined
       - instance.config.loki is defined
-      - not (instance.config.journal | default(false) | bool) or (instance.form | default('container')) == 'container'
     fail_msg: "instance {{ instance.name }}: log-collector needs config.port, storage_dir, config_files and loki"
     quiet: true
+
+- name: Check the journal sources
+  when: instance.config.journal | default(false) | bool
+  block:
+    - name: Refuse the journal in pod form
+      ansible.builtin.assert:
+        that: (instance.form | default('container')) == 'container'
+        fail_msg: "instance {{ instance.name }}: config.journal is supported only in container form"
+        quiet: true
+
+    # Docker would create a missing bind source as an empty root-owned directory: at
+    # /etc/machine-id that breaks systemd, at the journal dir it turns on persistent storage.
+    - name: Look the journal sources up
+      ansible.builtin.stat:
+        path: "{{ log_collector_source }}"
+        follow: true
+      loop: ["{{ log_collector_journal_dir }}", "{{ log_collector_machine_id }}"]
+      loop_control:
+        loop_var: log_collector_source
+      register: log_collector_sources
+
+    - name: Refuse a missing journal directory
+      ansible.builtin.assert:
+        that: log_collector_sources.results[0].stat.isdir | default(false)
+        fail_msg: >-
+          instance {{ instance.name }}: config.journal needs a persistent journal directory at
+          {{ log_collector_journal_dir }} on {{ inventory_hostname }}
+        quiet: true
+
+    - name: Refuse a missing machine ID
+      ansible.builtin.assert:
+        that: log_collector_sources.results[1].stat.isreg | default(false)
+        fail_msg: >-
+          instance {{ instance.name }}: config.journal needs a machine ID file at
+          {{ log_collector_machine_id }} on {{ inventory_hostname }}
+        quiet: true
 
 - name: Find the config dir
   ansible.builtin.include_role:
@@ -98,5 +133,6 @@
             instance.config.storage_dir ~ ':/var/lib/fluent-bit',
             common_config_dir ~ '/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro',
             common_config_dir ~ '/parsers.conf:/fluent-bit/etc/parsers.conf:ro'
-          ] + (['/var/log/journal:/var/log/journal:ro', '/etc/machine-id:/etc/machine-id:ro']
+          ] + ([log_collector_journal_dir ~ ':/var/log/journal:ro',
+                log_collector_machine_id ~ ':/etc/machine-id:ro']
                if instance.config.journal | default(false) | bool else []) }}

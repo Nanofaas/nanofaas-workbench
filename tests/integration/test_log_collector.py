@@ -217,3 +217,72 @@ def test_journal_replays_receipts_after_producer_removal(
         mount["Destination"] == "/var/log/journal" and not mount["RW"]
         for mount in info["Mounts"]
     )
+
+
+def _journal_vars(tmp_path, journal_dir, machine_id) -> dict:
+    return {
+        "log_collector_journal_dir": str(journal_dir),
+        "log_collector_machine_id": str(machine_id),
+        "instances": [
+            {"name": "lcj", "component": "log-collector",
+             "config": {
+                 "port": 2020,
+                 "docker_root": str(tmp_path / "docker"),
+                 "storage_dir": str(tmp_path / "fb"),
+                 "journal": True,
+                 "config_files": {
+                     "fluent-bit.conf": str(FIXTURES / "fluent-bit.conf"),
+                     "parsers.conf": str(FIXTURES / "parsers.conf"),
+                 },
+                 "loki": {"host": "127.0.0.1", "port": 1},
+             }},
+        ],
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("missing", "message"),
+    [
+        ("journal", "needs a persistent journal directory at"),
+        ("machine-id", "needs a machine ID file at"),
+        # What an earlier unchecked mount left behind.
+        ("machine-id-dir", "needs a machine ID file at"),
+    ],
+)
+def test_journal_sources_must_exist(run_playbook, tmp_path, missing, message):
+    """Refuse a journal mount Docker would create as an empty directory.
+
+    Reproduced: binding a missing /etc/machine-id made Docker create a
+    directory there, which breaks systemd on the host.
+    """
+    journal, machine_id = tmp_path / "journal", tmp_path / "machine-id"
+    if missing != "journal":
+        journal.mkdir()
+    if missing == "machine-id-dir":
+        machine_id.mkdir()
+    elif missing != "machine-id":
+        machine_id.write_text("0" * 32 + "\n")
+    done = run_playbook("deploy", _journal_vars(tmp_path, journal, machine_id))
+    try:
+        assert done.returncode != 0
+        assert message in done.stdout
+        assert not journal.is_dir() or missing != "journal"
+        assert not machine_id.exists() or missing != "machine-id"
+        assert machine_id.is_dir() == (missing == "machine-id-dir")
+        assert docker("inspect", "wb-lcj").returncode != 0
+    finally:
+        run_playbook("undeploy", _journal_vars(tmp_path, journal, machine_id))
+
+
+def test_a_linked_machine_id_is_accepted(run_playbook, tmp_path):
+    journal, target = tmp_path / "journal", tmp_path / "real-machine-id"
+    journal.mkdir()
+    target.write_text("0" * 32 + "\n")
+    (tmp_path / "machine-id").symlink_to(target)
+    vs = _journal_vars(tmp_path, journal, tmp_path / "machine-id")
+    try:
+        done = run_playbook("deploy", vs)
+        assert "machine ID file" not in done.stdout
+        assert docker("inspect", "wb-lcj").returncode == 0, done.stdout
+    finally:
+        run_playbook("undeploy", vs)

@@ -296,3 +296,11 @@ def test_node_exporter_pod_respects_cpufreq(run_playbook, stub_helm, remote, cpu
         assert ("--no-collector.cpufreq" in args) is (not cpufreq)
     finally:
         run_playbook("undeploy", vs, inventory=remote, **env)
+
+
+def test_journal_on_a_pod_is_refused_before_helm(run_playbook, stub_helm, remote):
+    env, tmp = stub_helm
+    done = run_playbook("deploy", lc_vars("lcj", journal=True), inventory=remote, **env)
+    assert done.returncode != 0
+    assert "config.journal is supported only in container form" in done.stdout
+    assert not (tmp / "values.yaml").exists()
